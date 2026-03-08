@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="description" content="AI Smart Campus Assistant demo frontend" />
+  <title>AI Smart Campus Assistant - Demo</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <style>
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); margin: 0; padding: 20px; min-height: 100vh; display: flex; align-items: center; justify-content: center; transition: background 0.3s; }
+    body.dark-mode { background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%); }
+    #container { width: 100%; max-width: 500px; background: #fff; padding: 30px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); transition: background 0.3s; }
+    body.dark-mode #container { background: #2d3748; color: #e2e8f0; }
+    h2 { color: #333; margin-bottom: 20px; text-align: center; transition: color 0.3s; }
+    body.dark-mode h2 { color: #e2e8f0; }
+    #chat-container { max-height: 400px; overflow-y: auto; margin-bottom: 20px; padding: 10px; background: #f8f9fa; border-radius: 10px; transition: background 0.3s; }
+    body.dark-mode #chat-container { background: #4a5568; }
+    .message { margin: 10px 0; padding: 10px 15px; border-radius: 10px; max-width: 80%; word-wrap: break-word; }
+    .user-message { background: #007bff; color: white; margin-left: auto; text-align: right; }
+    .bot-message { background: #e9ecef; color: #333; transition: background 0.3s, color 0.3s; }
+    body.dark-mode .bot-message { background: #718096; color: #e2e8f0; }
+    #input-container { display: flex; gap: 10px; margin-bottom: 10px; }
+    #query { flex: 1; padding: 12px; border: 2px solid #ddd; border-radius: 25px; font-size: 16px; outline: none; transition: border-color 0.3s, background 0.3s; }
+    body.dark-mode #query { background: #4a5568; color: #e2e8f0; border-color: #718096; }
+    #query:focus { border-color: #007bff; }
+    button { padding: 12px 24px; background: #007bff; color: #fff; border: none; border-radius: 25px; cursor: pointer; font-size: 16px; transition: background 0.3s; }
+    button:hover { background: #0056b3; }
+    button:disabled { background: #ccc; cursor: not-allowed; }
+    #loading { display: none; color: #666; font-style: italic; transition: color 0.3s; }
+    body.dark-mode #loading { color: #a0aec0; }
+    small { color: #666; display: block; margin-top: 15px; text-align: center; transition: color 0.3s; }
+    body.dark-mode small { color: #a0aec0; }
+    
+    /* Quick actions */
+    #quick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 15px; }
+    .quick-btn { padding: 8px 16px; background: #f8f9fa; color: #333; border: 1px solid #ddd; border-radius: 20px; cursor: pointer; font-size: 14px; transition: all 0.3s; }
+    body.dark-mode .quick-btn { background: #4a5568; color: #e2e8f0; border-color: #718096; }
+    .quick-btn:hover { background: #007bff; color: white; transform: translateY(-1px); }
+    
+    /* Theme toggle */
+    #theme-toggle { position: absolute; top: 20px; right: 20px; background: rgba(255,255,255,0.9); border: none; border-radius: 50%; width: 40px; height: 40px; cursor: pointer; font-size: 18px; transition: all 0.3s; }
+    body.dark-mode #theme-toggle { background: rgba(45,55,72,0.9); color: #e2e8f0; }
+    #theme-toggle:hover { transform: scale(1.1); }
+    
+    /* Voice input */
+    #voice-btn { background: #28a745; padding: 12px; border-radius: 50%; width: 48px; height: 48px; cursor: pointer; transition: background 0.3s; }
+    #voice-btn:hover { background: #218838; }
+    #voice-btn.recording { background: #dc3545; animation: pulse 1s infinite; }
+    @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
+  </style>
+</head>
+<body>
+  <button id="theme-toggle" onclick="toggleTheme()">🌙</button>
+  <div id="container">
+    <h2>AI Smart Campus Assistant</h2>
+    <div id="quick-actions">
+      <button class="quick-btn" onclick="quickQuery('library hours')">📚 Library</button>
+      <button class="quick-btn" onclick="quickQuery('where is the cafeteria')">🍽️ Food</button>
+      <button class="quick-btn" onclick="quickQuery('parking information')">🚗 Parking</button>
+      <button class="quick-btn" onclick="quickQuery('WiFi setup')">📶 WiFi</button>
+      <button class="quick-btn" onclick="quickQuery('gym hours')">💪 Gym</button>
+      <button class="quick-btn" onclick="quickQuery('bus schedule')">🚌 Shuttle</button>
+    </div>
+    <div id="chat-container"></div>
+    <div id="input-container">
+      <input id="query" type="text" placeholder="Ask about campus..." onkeypress="handleKeyPress(event)" />
+      <button id="voice-btn" onclick="startVoiceInput()" title="Voice input">🎤</button>
+      <button id="send-btn" onclick="askAI()">Send</button>
+    </div>
+    <div id="loading">Thinking...</div>
+    <p><small>This assistant provides information about campus services. Backend: http://localhost:5000/ask</small></p>
+  </div>
+
+<script>
+let chatHistory = [];
+let isDarkMode = false;
+let recognition = null;
+
+// Initialize with welcome message
+document.addEventListener('DOMContentLoaded', function() {
+  addMessage('bot', 'Hello! I\'m your campus assistant. Ask me about library hours, shuttle schedules, dining options, admissions, parking, WiFi, fitness facilities, health services, events, courses, financial aid, housing, and more!');
+  
+  // Initialize voice recognition if available
+  if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.lang = 'en-US';
+    
+    recognition.onresult = function(event) {
+      const transcript = event.results[0][0].transcript;
+      document.getElementById('query').value = transcript;
+      document.getElementById('voice-btn').classList.remove('recording');
+    };
+    
+    recognition.onerror = function(event) {
+      console.error('Speech recognition error:', event.error);
+      document.getElementById('voice-btn').classList.remove('recording');
+    };
+    
+    recognition.onend = function() {
+      document.getElementById('voice-btn').classList.remove('recording');
+    };
+  }
+});
+
+// Theme toggle function
+function toggleTheme() {
+  isDarkMode = !isDarkMode;
+  document.body.classList.toggle('dark-mode');
+  const themeBtn = document.getElementById('theme-toggle');
+  themeBtn.textContent = isDarkMode ? '☀️' : '🌙';
+  
+  // Save preference to localStorage
+  localStorage.setItem('darkMode', isDarkMode);
+}
+
+// Load theme preference
+if (localStorage.getItem('darkMode') === 'true') {
+  toggleTheme();
+}
+
+// Quick query function
+function quickQuery(query) {
+  document.getElementById('query').value = query;
+  askAI();
+}
+
+// Voice input function
+function startVoiceInput() {
+  if (!recognition) {
+    alert('Voice input is not supported in your browser. Try Chrome or Edge.');
+    return;
+  }
+  
+  document.getElementById('voice-btn').classList.add('recording');
+  recognition.start();
+}
+
+function handleKeyPress(event) {
+  if (event.key === 'Enter') {
+    askAI();
+  }
+}
+
+async function askAI(){
+  const q = document.getElementById('query').value.trim();
+  if(!q){ return; }
+
+  // Add user message to chat
+  addMessage('user', q);
+  document.getElementById('query').value = '';
+
+  // Show loading
+  const loading = document.getElementById('loading');
+  const sendBtn = document.getElementById('send-btn');
+  loading.style.display = 'block';
+  sendBtn.disabled = true;
+
+  const url = 'http://localhost:5000/ask';
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: q }),
+    });
+
+    if (!res.ok) throw new Error('Bad response from backend');
+    const data = await res.json();
+    addMessage('bot', data.answer ?? String(data));
+  } catch (err) {
+    // Backend failed — use local fallback
+    const fallback = localFallback(q);
+    addMessage('bot', fallback);
+  } finally {
+    loading.style.display = 'none';
+    sendBtn.disabled = false;
+  }
+}
+
+function addMessage(type, text) {
+  const chatContainer = document.getElementById('chat-container');
+  const messageDiv = document.createElement('div');
+  messageDiv.className = `message ${type}-message`;
+  messageDiv.innerHTML = escapeHtml(text);
+  chatContainer.appendChild(messageDiv);
+  chatContainer.scrollTop = chatContainer.scrollHeight;
+}
+
+function showResponse(html){
+  document.getElementById('response').innerHTML = html;
+}
+
+function localFallback(q){
+  q = q.toLowerCase();
+  
+  // Emergency and safety queries
+  if(q.includes('emergency') || q.includes('urgent') || q.includes('help')) return 'For emergencies: Call 911 immediately. Campus Security: Building G (555-0123). Emergency phones throughout campus. Medical emergency: Building C Health Center (555-0456).';
+  if(q.includes('safety') || q.includes('secure') || q.includes('crime')) return 'Campus Safety: 24/7 security patrols, emergency phones, well-lit pathways. Report incidents to security@campus.edu or call 555-0123. Safety app available.';
+  if(q.includes('weather') || q.includes('rain') || q.includes('snow') || q.includes('forecast')) return 'Current campus weather: Check weather.campus.edu for real-time updates. Indoor facilities available during inclement weather. Shuttle service continues in all conditions.';
+  
+  // Campus services and facilities
+  if(q.includes('lost') && q.includes('found')) return 'Lost and Found: Located in Building B Student Center. Hours: 08:00-20:00 weekdays. Call 555-0789 for inquiries.';
+  if(q.includes('mail') || q.includes('package') || q.includes('post')) return 'Campus Mail Services: Building H, Room 101. Student mailboxes available. Package pickup: Mon-Fri 09:00-17:00.';
+  if(q.includes('printing') || q.includes('printer') || q.includes('copy')) return 'Print Services: Library (Building A) and Computer Labs (Buildings J, K, L). Student ID required. Color printing available.';
+  if(q.includes('bookstore') || q.includes('store') || q.includes('supplies')) return 'Campus Bookstore: Building B, first floor. Textbooks, supplies, and campus merchandise. Hours: 08:00-18:00 weekdays.';
+  if(q.includes('counseling') || q.includes('mental') || q.includes('support')) return 'Counseling Services: Building C, third floor. Confidential support available. Call 555-0321 or visit counseling.campus.edu.';
+  if(q.includes('career') || q.includes('job') || q.includes('internship')) return 'Career Services: Building I, second floor. Resume help, job postings, internship opportunities. Appointments available.';
+  
+  // Academic support
+  if(q.includes('tutor') || (q.includes('tutoring') || (q.includes('help') && q.includes('study')))) return 'Academic Tutoring: Available in Building A Library. Free peer tutoring for most subjects. Schedule at tutoring.campus.edu.';
+  if(q.includes('disability') || q.includes('accessibility') || q.includes('accommodation')) return 'Disability Services: Building C, Room 205. Support for students with disabilities. Contact accessibility@campus.edu.';
+  if(q.includes('writing') || q.includes('center')) return 'Writing Center: Building K, Room 101. Free writing assistance and workshops. Walk-ins welcome.';
+  
+  // Technology and IT
+  if(q.includes('computer') || q.includes('lab')) return 'Computer Labs: Open 24/7 in Buildings J (Science), K (Arts), L (Business). Equipment: PCs, Macs, printers, scanners.';
+  if(q.includes('password') || q.includes('reset') || q.includes('login')) return 'Password Reset: Visit helpdesk.campus.edu or Building J IT Services. Student ID required. 24/7 online support available.';
+  if(q.includes('software') || q.includes('microsoft') || q.includes('office')) return 'Software: Microsoft Office available on all campus computers. Free download for students at software.campus.edu.';
+  
+  // Transportation and parking
+  if(q.includes('bike') || q.includes('bicycle')) return 'Bike Services: Bike racks throughout campus. Bike repair station near Building D. Bike registration at Security Office.';
+  if(q.includes('taxi') || q.includes('uber') || q.includes('lyft') || q.includes('rideshare')) return 'Rideshare Pickup: Designated areas at Lot A main entrance. Taxi stand available 24/7. App-based services welcome.';
+  
+  // Campus life and activities
+  if(q.includes('club') || q.includes('organization') || (q.includes('student') && q.includes('group'))) return 'Student Organizations: Over 50 clubs available. Find your interest at clubs.campus.edu. Student Center (Building B) hosts meetings.';
+  if(q.includes('volunteer') || q.includes('community') || q.includes('service')) return 'Volunteer Opportunities: Community Service Office in Building B. Local partnerships and service projects available.';
+  if(q.includes('rec') || q.includes('recreation') || q.includes('activity')) return 'Recreational Activities: Intramural sports, fitness classes, outdoor adventures. Sign up at recreation.campus.edu.';
+  
+  // Dining and food services
+  if(q.includes('vegan') || q.includes('vegetarian') || q.includes('dietary')) return 'Special Diet Options: Available at all dining halls. Vegan, vegetarian, gluten-free, and allergen-free meals. Nutrition info online.';
+  if(q.includes('coffee') || q.includes('cafe') || q.includes('starbucks')) return 'Campus Coffee Shops: Building B Student Center, Building J Atrium. Specialty drinks, pastries, study spaces.';
+  
+  // Location-based queries
+  if(q.includes('where') && (q.includes('library') || q.includes('book'))) return 'The main library is located in Building A, on the north side of campus. Walking distance from most dorms: 5-10 minutes.';
+  if(q.includes('where') && (q.includes('cafeteria') || q.includes('food') || q.includes('dining'))) return 'The main cafeteria is in Building B, central campus. Multiple dining halls available across campus. Quick walk from all academic buildings.';
+  if(q.includes('where') && (q.includes('gym') || q.includes('fitness') || q.includes('sports'))) return 'The fitness center is in Building D, east wing. Sports complex is adjacent in Building E. Outdoor tracks and fields nearby.';
+  if(q.includes('where') && (q.includes('health') || q.includes('medical') || q.includes('clinic'))) return 'Student Health Center is in Building C, second floor. Emergency: Building F, ground floor. Pharmacy on-site.';
+  if(q.includes('where') && (q.includes('parking') || q.includes('car'))) return 'Main parking lots: Lot A (visitor), Lot B (student), Lot C (faculty). Security office in Building G. Electric vehicle charging available.';
+  if(q.includes('where') && (q.includes('admission') || q.includes('apply'))) return 'Admissions office is in Building H, first floor. Walk-ins welcome Mon-Fri 9AM-5PM. Virtual tours available online.';
+  if(q.includes('where') && (q.includes('housing') || q.includes('dorm') || q.includes('residence'))) return 'Residential halls: North Complex (freshmen), South Complex (upperclassmen), West Towers (graduates). Central location near dining and recreation.';
+  if(q.includes('where') && (q.includes('wifi') || q.includes('internet'))) return 'WiFi access points throughout campus. Strongest signal in main buildings A-H. Outdoor coverage in quad areas.';
+  if(q.includes('where') && (q.includes('bus') || q.includes('shuttle'))) return 'Shuttle stops: Main entrance (Lot A), Library (Building A), Student Center (Building B). Real-time tracking app available.';
+  if(q.includes('where') && (q.includes('financial') || q.includes('aid') || q.includes('tuition'))) return 'Financial Aid office in Building I, third floor. Appointments recommended. Online portal for quick questions.';
+  if(q.includes('where') && (q.includes('class') || q.includes('course') || q.includes('lecture'))) return 'Academic buildings: Science (Building J), Arts (Building K), Business (Building L). Most classes within 5-minute walk of each other.';
+  if(q.includes('where') && (q.includes('event') || q.includes('calendar'))) return 'Events are held in the Student Center (Building B) auditorium or campus quad. Outdoor amphitheater for larger events.';
+  if(q.includes('where') && (q.includes('security') || q.includes('police'))) return 'Campus Security office in Building G, 24/7 operations. Emergency: dial 911. Security escorts available upon request.';
+  
+  // Building-specific locations
+  if(q.includes('building a')) return 'Building A: Main Library and Academic Resources. Located north campus center. Features: 24/7 study spaces, research databases, group study rooms.';
+  if(q.includes('building b')) return 'Building B: Student Center with cafeteria, lounge, and event spaces. Central campus. Features: Student government offices, bookstore, ATM.';
+  if(q.includes('building c')) return 'Building C: Health Services and Counseling Center. East side of campus. Features: Medical care, mental health services, pharmacy.';
+  if(q.includes('building d')) return 'Building D: Fitness Center and Recreation Facilities. East campus. Features: Free weights, cardio equipment, fitness classes, locker rooms.';
+  if(q.includes('building e')) return 'Building E: Sports Complex and Athletic Facilities. Adjacent to Building D. Features: Basketball courts, volleyball, indoor track.';
+  if(q.includes('building f')) return 'Building F: Emergency Services and Campus Police. South campus. Features: 24/7 emergency response, first aid station.';
+  if(q.includes('building g')) return 'Building G: Security Office and Parking Administration. Near Lot A. Features: Parking permits, lost and found, security services.';
+  if(q.includes('building h')) return 'Building H: Admissions and Student Services. Main entrance area. Features: Admissions office, mail services, student ID center.';
+  if(q.includes('building i')) return 'Building I: Financial Aid and Business Office. Third floor. Features: Financial aid counseling, payment services, career services.';
+  if(q.includes('building j')) return 'Building J: Science and Technology Building. Northwest campus. Features: Computer labs, science labs, IT help desk.';
+  if(q.includes('building k')) return 'Building K: Arts and Humanities Building. Southwest campus. Features: Art studios, music rooms, writing center, theater.';
+  if(q.includes('building l')) return 'Building L: Business and Economics Building. Southeast campus. Features: Lecture halls, study spaces, business labs.';
+  
+  // General location queries
+  if(q.includes('location') || q.includes('map') || q.includes('directions')) return 'Campus map available at campus.edu/map. Use the mobile app for GPS navigation. Main entrance at Lot A. Walking paths marked throughout campus.';
+  if(q.includes('nearest') || q.includes('closest')) return 'For nearest facilities, check the campus map app or ask at the information desk in Building B. Most services within 5-10 minute walk.';
+  
+  // Original responses with enhanced location info
+  if(q.includes('library')) return 'Library hours: 9:00–20:00 weekdays, 10:00–18:00 weekends. Location: Building A. Features: 24/7 study spaces, research help, printing services.';
+  if(q.includes('bus') || q.includes('shuttle')) return 'Campus shuttle runs every 15 minutes Mon–Fri from 07:00–21:00. Stops at main buildings. Real-time tracking available on campus app.';
+  if(q.includes('cafeteria') || q.includes('food') || q.includes('dining')) return 'Main cafeteria open 08:00–19:00 on weekdays. Multiple dining options available in Building B. Special diet accommodations available.';
+  if(q.includes('admission') || q.includes('apply') || q.includes('enrollment')) return 'Visit the admissions page at admissions.campus.edu or email admissions@campus.edu. Office in Building H. Virtual campus tours available.';
+  if(q.includes('parking')) return 'Parking permits available at the security office in Building G. Visitor parking in Lot A. Electric vehicle charging stations available.';
+  if(q.includes('wifi') || q.includes('internet')) return 'Campus WiFi is available everywhere. Use your student ID as username. Access points in all buildings. Guest access available.';
+  if(q.includes('gym') || q.includes('fitness') || q.includes('sports')) return 'Fitness center open 06:00–22:00 daily in Building D. Various sports facilities in Building E. Personal training and classes available.';
+  if(q.includes('health') || q.includes('medical') || q.includes('clinic')) return 'Student Health Center located in Building C, open 08:00–17:00 weekdays. Walk-in and appointment services. Pharmacy on-site.';
+  if(q.includes('events') || q.includes('calendar')) return 'Check the campus events calendar at events.campus.edu for upcoming activities. Main venue: Building B. Student organizations host regular events.';
+  if(q.includes('courses') || q.includes('classes') || q.includes('registration')) return 'Course registration through the student portal. Contact academic advisor for help. Classes in Buildings J-L. Tutoring available in Building A.';
+  if(q.includes('financial aid') || q.includes('tuition') || q.includes('fees')) return 'Financial aid information at finaid.campus.edu. Scholarships and loans available. Office in Building I. Emergency aid programs available.';
+  if(q.includes('housing') || q.includes('dorm') || q.includes('residence')) return 'On-campus housing applications at housing.campus.edu. Various options available in residential complexes. All dorms include WiFi and laundry.';
+  if(q.includes('hello') || q.includes('hi') || q.includes('greetings')) return 'Hello! How can I help you with campus information today? Need directions, facility locations, or service information?';
+  if(q.includes('bye') || q.includes('goodbye') || q.includes('thanks')) return 'You\'re welcome! Have a great day on campus. Visit campus.edu/map for detailed directions and campus.edu/app for the mobile experience.';
+  return "Backend not reachable — this is a demo fallback. To get real answers, run a backend that accepts POST /ask and returns JSON like { answer: '...' } or start a server at http://localhost:5000/ask with appropriate CORS headers.";
+}
+
+// tiny helper to avoid HTML injection if backend returns untrusted strings
+function escapeHtml(unsafe){ return String(unsafe).replace(/[&<>'\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c])); }
+</script>
+</body>
+</html>
